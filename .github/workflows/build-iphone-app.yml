@@ -1,0 +1,71 @@
+# Builds the iPhone app on a GitHub Mac, for people without one.
+# The result is unsigned: Sideloadly signs it with your own Apple ID when it installs it.
+name: Build iPhone app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["ClaudeVision/ios/**", ".github/workflows/build-iphone-app.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ClaudeVision/ios
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.6.app
+          xcodebuild -version
+
+      - name: Generate the Xcode project
+        run: |
+          echo "PRODUCT_BUNDLE_IDENTIFIER = com.glassesclaude.visionclaude" > Config/Local.xcconfig
+          brew install xcodegen
+          xcodegen generate
+
+      # A version tag can be moved to different code, so check the exact commit too.
+      - name: Check the glasses kit is the exact Meta release that was reviewed
+        run: |
+          xcodebuild -resolvePackageDependencies -project ClaudeVision.xcodeproj -scheme ClaudeVision -derivedDataPath build > resolve.log 2>&1 || { tail -30 resolve.log; exit 1; }
+          R=ClaudeVision.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          cat "$R"
+          test "$(grep -c '"identity"' "$R")" = 1
+          grep -q '"location" : "https://github.com/meta/meta-wearables-dat-ios"' "$R"
+          grep -q 2c772e03e6a2e74282ac6564c2424acf6e58d8f0 "$R"
+
+      - name: Build (unsigned)
+        run: |
+          set -o pipefail
+          if ! xcodebuild -project ClaudeVision.xcodeproj -scheme ClaudeVision -configuration Release \
+               -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+               CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+               build > build.log 2>&1; then
+            grep -E "error:" build.log | sort -u | head -60
+            tail -30 build.log
+            exit 1
+          fi
+          tail -3 build.log
+
+      - name: Package
+        run: |
+          APP=build/Build/Products/Release-iphoneos/ClaudeVision.app
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" -c "Print :MWDAT" "$APP/Info.plist"
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+          zip -qry VisionClaude.ipa Payload
+          ls -l VisionClaude.ipa
+          shasum -a 256 VisionClaude.ipa
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: VisionClaude-ipa
+          path: ClaudeVision/ios/VisionClaude.ipa
+          if-no-files-found: error
