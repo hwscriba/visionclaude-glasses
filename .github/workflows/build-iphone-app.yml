@@ -13,7 +13,13 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    # GitHub sometimes runs out of Apple-chip Macs, so ask for both free kinds and
+    # use whichever finishes. (Names ending in -large or -xlarge cost money.)
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     defaults:
       run:
@@ -66,6 +72,6 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: VisionClaude-ipa
+          name: VisionClaude-ipa-${{ matrix.mac }}
           path: ClaudeVision/ios/VisionClaude.ipa
           if-no-files-found: error
