@@ -66,6 +66,7 @@ jobs:
           APP=build/Build/Products/Release-iphoneos/ClaudeVision.app
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" -c "Print :MWDAT" "$APP/Info.plist"
           rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+          chmod -R u+w Payload   # Meta ships its files read-only, which stops iloader signing them on Windows
           zip -qry VisionClaude.ipa Payload
           ls -l VisionClaude.ipa
           shasum -a 256 VisionClaude.ipa
